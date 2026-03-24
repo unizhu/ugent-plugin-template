@@ -1,0 +1,113 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::sync::mpsc;
+use ugent_plugin_ipc::emit_plugin_debug;
+use ugent_plugin_worker_common::{
+    connection_state::ConnectionState,
+    env::{heartbeat_secs, plugin_id, socket_path},
+    outbox::Outbox,
+    poll::outbound_poll_loop,
+    shutdown::wait_for_shutdown_signal,
+    tls::install_rustls_provider,
+};
+
+/// Channel-specific outbox extra payload.
+/// Extend with any fields your channel needs (e.g., reply_to, format).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct ChannelOutboxExtra {}
+
+#[tokio::main]
+async fn main() {
+    ugent_plugin_worker_common::tracing::init_tracing();
+    install_rustls_provider("{{project-name}}");
+
+    if let Err(err) = run().await {
+        tracing::error!("{{project-name}}-worker fatal error: {err}");
+        std::process::exit(1);
+    }
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let sock = socket_path();
+    let pid = plugin_id();
+    let hb_secs = heartbeat_secs();
+    let outbox: Arc<Outbox<ChannelOutboxExtra>> = Arc::new(Outbox::new(
+        Outbox::<ChannelOutboxExtra>::file_path(&sock, &pid),
+    ));
+
+    let conn_state = ConnectionState::new();
+    conn_state.set_connecting();
+
+    tracing::info!("boot plugin_id={} socket={}", pid, sock.display());
+    emit_plugin_debug(&sock, &pid, "{{project-name}} worker started".into()).await;
+
+    // ---------------------------------------------------------------
+    // TODO: Connect to your {{channel-name}} API here.
+    //       Set conn_state.set_connected() on success,
+    //       conn_state.set_error(msg) on failure.
+    // ---------------------------------------------------------------
+
+    // --- Heartbeat loop ---
+    let hb_sock = sock.clone();
+    let hb_pid = pid.clone();
+    let hb_conn_state = conn_state.clone();
+    let heartbeat_handle = tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(Duration::from_secs(hb_secs.max(1)));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            ticker.tick().await;
+            ugent_plugin_ipc::emit_heartbeat(
+                &hb_sock,
+                &hb_pid,
+                hb_conn_state.to_health_status(),
+                Some(hb_conn_state.detail()),
+            )
+            .await;
+        }
+    });
+
+    // --- Shutdown signal ---
+    let (shutdown_tx, shutdown_rx) = mpsc::channel::<()>(1);
+    let shutdown_handle = tokio::spawn(async move {
+        wait_for_shutdown_signal("{{project-name}}").await;
+        let _ = shutdown_tx.send(()).await;
+    });
+
+    // --- Outbound poll loop ---
+    let poll_sock = sock.clone();
+    outbound_poll_loop(
+        poll_sock,
+        pid.clone(),
+        ugent_plugin_worker_common::poll::OutboundPollConfig::default(),
+        move |message| {
+            let msg_id = message.id.clone();
+            let conversation_id = message.payload.envelope.conversation_id.clone();
+            let content = message.payload.envelope.content.clone();
+            let _artifacts = message.payload.artifacts.clone();
+            let _outbox = Arc::clone(&outbox);
+
+            async move {
+                // TODO: Send to your {{channel-name}} API here.
+                //       The content and artifacts are in the variables above.
+                tracing::warn!(
+                    "send_to_channel not implemented: id={} conv={} content={:.50}",
+                    msg_id,
+                    conversation_id,
+                    content
+                );
+
+                Ok(())
+            }
+        },
+        shutdown_rx,
+    )
+    .await;
+
+    // Cleanup
+    heartbeat_handle.abort();
+    shutdown_handle.abort();
+
+    tracing::info!("{{project-name}} worker exiting cleanly");
+    Ok(())
+}

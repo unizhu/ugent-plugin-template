@@ -1,0 +1,11 @@
+[template]
+name = "UGENT Channel Plugin"
+subfolder = "."
+
+[placeholders]
+project-name = { type = "string", prompt = "Project name (e.g. channel-myapp)", regex = "^channel-[a-z0-9-]+$" }
+channel-name = { type = "string", prompt = "Channel display name (e.g. My App)" }
+
+[conditional]
+# Only include the CI workflow if the user wants it
+skip_ci = { type = "bool", prompt = "Skip GitHub Actions CI?", default = false }
