@@ -55,12 +55,3 @@ The generated plugin includes out of the box:
 | `UGENT_OUTBOUND_BATCH_SIZE` | `20` | Messages per poll batch |
 | `UGENT_MAX_IN_FLIGHT` | `16` | Max concurrent outbound sends |
 
-## Conformance
-
-This template follows [PLUGIN_STANDARD.md](https://github.com/unizhu/ugent/blob/main/ugent-plugin/docs/PLUGIN_STANDARD.md) by default.
-
-## See Also
-
-- [Plugin SDK Guide](https://github.com/unizhu/ugent/blob/main/ugent/docs/PLUGIN_SDK.md)
-- [Plugin Standard](https://github.com/unizhu/ugent/blob/main/ugent-plugin/docs/PLUGIN_STANDARD.md)
-- [UGENT Architecture](https://github.com/unizhu/ugent/blob/main/ugent/docs/plans/UGENT_ARCHITECTURE.md)
